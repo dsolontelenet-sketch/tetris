@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TETRIS BATTLE — Multiplayer Arena</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+
+  <!-- Firebase -->
+  <script type="module" src="js/firebase-init.js"></script>
+
+  <style>
+    :root {
+      --neon-cyan: #00f5ff;
+      --neon-pink: #ff006e;
+      --neon-purple: #8b00ff;
+      --neon-yellow: #ffe600;
+      --neon-green: #00ff88;
+      --bg-deep: #020408;
+      --bg-card: rgba(8, 16, 28, 0.85);
+      --bg-card2: rgba(0, 245, 255, 0.04);
+      --border-glow: rgba(0, 245, 255, 0.25);
+      --text-dim: #4a6080;
+
+      /* Tetromino colors */
+      --color-I: #00f5ff;
+      --color-O: #ffe600;
+      --color-T: #8b00ff;
+      --color-S: #00ff88;
+      --color-Z: #ff006e;
+      --color-J: #0066ff;
+      --color-L: #ff7700;
+      --color-ghost: rgba(255,255,255,0.08);
+      --color-garbage: #3a3a4a;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Rajdhani', sans-serif;
+      background: var(--bg-deep);
+      color: #c0d8f0;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated grid background ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image:
+        linear-gradient(rgba(0,245,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,245,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      animation: gridMove 20s linear infinite;
+      pointer-events: none;
+    }
+    @keyframes gridMove {
+      0%   { background-position: 0 0; }
+      100% { background-position: 40px 40px; }
+    }
+
+    /* ── Scanline overlay ── */
+    body::after {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0,0,0,0.03) 0px, rgba(0,0,0,0.03) 1px,
+        transparent 1px, transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    .font-orbitron { font-family: 'Orbitron', monospace; }
+    .font-mono-game { font-family: 'Share Tech Mono', monospace; }
+
+    /* ── Glow utilities ── */
+    .glow-cyan  { text-shadow: 0 0 8px var(--neon-cyan), 0 0 20px rgba(0,245,255,0.4); }
+    .glow-pink  { text-shadow: 0 0 8px var(--neon-pink), 0 0 20px rgba(255,0,110,0.4); }
+    .glow-green { text-shadow: 0 0 8px var(--neon-green), 0 0 20px rgba(0,255,136,0.4); }
+    .glow-yellow{ text-shadow: 0 0 8px var(--neon-yellow), 0 0 20px rgba(255,230,0,0.4); }
+
+    .box-glow-cyan  { box-shadow: 0 0 15px rgba(0,245,255,0.3), inset 0 0 15px rgba(0,245,255,0.05); }
+    .box-glow-pink  { box-shadow: 0 0 15px rgba(255,0,110,0.3), inset 0 0 15px rgba(255,0,110,0.05); }
+    .box-glow-green { box-shadow: 0 0 15px rgba(0,255,136,0.3), inset 0 0 15px rgba(0,255,136,0.05); }
+
+    /* ── Glass card ── */
+    .glass-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-glow);
+      border-radius: 16px;
+      backdrop-filter: blur(12px);
+      position: relative;
+      overflow: hidden;
+    }
+    .glass-card::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--neon-cyan), transparent);
+      opacity: 0.6;
+    }
+
+    /* ── Canvas ── */
+    #mainCanvas, #opponentCanvas {
+      display: block;
+      image-rendering: pixelated;
+    }
+
+    /* ── Neon button ── */
+    .btn-neon {
+      font-family: 'Orbitron', monospace;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 10px 24px;
+      border-radius: 8px;
+      border: 1px solid var(--neon-cyan);
+      color: var(--neon-cyan);
+      background: rgba(0,245,255,0.07);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-neon::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: var(--neon-cyan);
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    .btn-neon:hover {
+      box-shadow: 0 0 20px rgba(0,245,255,0.5);
+      color: #000;
+    }
+    .btn-neon:hover::before { opacity: 1; }
+    .btn-neon span { position: relative; z-index: 1; }
+
+    .btn-neon.pink {
+      border-color: var(--neon-pink);
+      color: var(--neon-pink);
+      background: rgba(255,0,110,0.07);
+    }
+    .btn-neon.pink::before { background: var(--neon-pink); }
+    .btn-neon.pink:hover  { box-shadow: 0 0 20px rgba(255,0,110,0.5); }
+
+    .btn-neon.green {
+      border-color: var(--neon-green);
+      color: var(--neon-green);
+      background: rgba(0,255,136,0.07);
+    }
+    .btn-neon.green::before { background: var(--neon-green); }
+    .btn-neon.green:hover  { box-shadow: 0 0 20px rgba(0,255,136,0.5); }
+
+    /* ── Input ── */
+    .input-neon {
+      background: rgba(0,245,255,0.04);
+      border: 1px solid rgba(0,245,255,0.2);
+      border-radius: 8px;
+      color: #c0d8f0;
+      padding: 10px 16px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.9rem;
+      width: 100%;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .input-neon::placeholder { color: var(--text-dim); }
+    .input-neon:focus {
+      border-color: var(--neon-cyan);
+      box-shadow: 0 0 12px rgba(0,245,255,0.2);
+    }
+
+    /* ── Screens ── */
+    .screen { display: none; position: relative; z-index: 1; }
+    .screen.active { display: flex; }
+
+    /* ── Health bar style HP display ── */
+    .hp-bar {
+      height: 6px;
+      border-radius: 3px;
+      background: #111;
+      overflow: hidden;
+    }
+    .hp-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.5s ease;
+    }
+
+    /* ── Piece preview ── */
+    .piece-preview canvas {
+      display: block;
+      margin: auto;
+    }
+
+    /* ── Rank badge ── */
+    .rank-bronze  { color: #cd7f32; border-color: #cd7f32; }
+    .rank-silver  { color: #aaa; border-color: #aaa; }
+    .rank-gold    { color: #ffd700; border-color: #ffd700; }
+    .rank-plat    { color: #00f5ff; border-color: #00f5ff; }
+    .rank-diamond { color: #b9f2ff; border-color: #b9f2ff; }
+
+    /* ── Leaderboard row ── */
+    .lb-row {
+      display: grid;
+      grid-template-columns: 32px 1fr 60px 60px 70px 80px;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      transition: background 0.15s;
+    }
+    .lb-row:hover { background: rgba(0,245,255,0.05); }
+    .lb-row.me    { background: rgba(0,245,255,0.10); border: 1px solid rgba(0,245,255,0.2); }
+
+    /* ── Garbage flash ── */
+    @keyframes garbageFlash {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0.3; background: rgba(255,0,110,0.2); }
+    }
+    .garbage-incoming { animation: garbageFlash 0.4s ease; }
+
+    /* ── Screen shake ── */
+    @keyframes shake {
+      0%,100%{ transform: translate(0,0); }
+      20%    { transform: translate(-4px,2px); }
+      40%    { transform: translate(4px,-2px); }
+      60%    { transform: translate(-2px,4px); }
+      80%    { transform: translate(2px,-4px); }
+    }
+    .shake { animation: shake 0.35s ease; }
+
+    /* ── Countdown ── */
+    @keyframes countPulse {
+      0%   { transform: scale(3); opacity: 0; }
+      30%  { opacity: 1; }
+      80%  { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.8); opacity: 0; }
+    }
+    .count-pulse { animation: countPulse 0.9s ease forwards; }
+
+    /* ── Line clear flash ── */
+    @keyframes lineClear {
+      0%   { background: rgba(255,230,0,0.6); }
+      100% { background: transparent; }
+    }
+
+    /* ── Floating score popup ── */
+    @keyframes floatUp {
+      0%   { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-60px); }
+    }
+    .score-popup {
+      position: absolute;
+      pointer-events: none;
+      font-family: 'Orbitron', monospace;
+      font-weight: 900;
+      font-size: 1.2rem;
+      color: var(--neon-yellow);
+      text-shadow: 0 0 10px var(--neon-yellow);
+      animation: floatUp 1.2s ease forwards;
+      z-index: 10;
+    }
+
+    /* ── Matchmaking pulse ── */
+    @keyframes pulse {
+      0%,100% { opacity: 1; transform: scale(1); }
+      50%     { opacity: 0.6; transform: scale(0.95); }
+    }
+    .pulse-anim { animation: pulse 1.5s ease infinite; }
+
+    /* ── Modal backdrop ── */
+    .modal-backdrop {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.8);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(0,245,255,0.3); border-radius: 2px; }
+
+    /* ── Mobile controls ── */
+    .mobile-controls { display: none; }
+    @media (max-width: 768px) {
+      .mobile-controls { display: grid; }
+    }
+
+    /* ── Logo blink ── */
+    @keyframes logoBlink {
+      0%,90%,100% { opacity: 1; }
+      95%         { opacity: 0.4; }
+    }
+    .logo-blink { animation: logoBlink 3s ease infinite; }
+
+    /* ── Tier progress bar ── */
+    .tier-bar {
+      height: 4px;
+      background: #111;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .tier-fill {
+      height: 100%;
+      border-radius: 2px;
+      background: linear-gradient(90deg, var(--neon-cyan), var(--neon-pink));
+      transition: width 1s ease;
+    }
+
+    /* ── Game over overlay ── */
+    #gameOverlay {
+      position: absolute; inset: 0;
+      background: rgba(0,0,0,0.85);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      border-radius: 16px;
+    }
+    #gameOverlay.show { display: flex; }
+
+    /* ── Power-up icons ── */
+    .powerup-slot {
+      width: 40px; height: 40px;
+      border: 1px solid rgba(0,245,255,0.2);
+      border-radius: 8px;
+      background: rgba(0,0,0,0.4);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.2rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .powerup-slot.active {
+      border-color: var(--neon-cyan);
+      box-shadow: 0 0 10px rgba(0,245,255,0.4);
+    }
+    .powerup-slot:hover { background: rgba(0,245,255,0.1); }
+
+    /* ── Stats row ── */
+    .stat-item {
+      text-align: center;
+      padding: 8px;
+      border-radius: 8px;
+      background: rgba(0,0,0,0.3);
+    }
+    .stat-value {
+      font-family: 'Orbitron', monospace;
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+    .stat-label {
+      font-size: 0.65rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    /* combo flash */
+    @keyframes comboFlash {
+      0%   { transform: scale(1.5); color: #ffe600; }
+      100% { transform: scale(1); color: inherit; }
+    }
+    .combo-flash { animation: comboFlash 0.4s ease; }
+
+    /* connection dot */
+    .conn-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--neon-green);
+      box-shadow: 0 0 6px var(--neon-green);
+    }
+    .conn-dot.red {
+      background: var(--neon-pink);
+      box-shadow: 0 0 6px var(--neon-pink);
+    }
+
+    @media (max-width: 900px) {
+      .game-layout { flex-direction: column !important; }
+      #opponentSection { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     SCREEN 1 — MAIN MENU
+══════════════════════════════════════════════ -->
+<div id="menuScreen" class="screen active min-h-screen w-full flex-col items-center justify-center p-6 gap-6">
+
+  <!-- logo -->
+  <div class="text-center mb-4">
+    <div class="font-orbitron font-black text-5xl md:text-7xl glow-cyan logo-blink tracking-widest">
+      TETRIS
+    </div>
+    <div class="font-orbitron text-sm tracking-[0.5em] text-pink-400 glow-pink mt-1">
+      BATTLE ARENA
+    </div>
+    <div class="w-48 h-px bg-gradient-to-r from-transparent via-cyan-400 to-transparent mx-auto mt-3 opacity-50"></div>
+  </div>
+
+  <!-- username card -->
+  <div class="glass-card p-6 w-full max-w-md box-glow-cyan">
+    <div class="text-xs font-orbitron text-cyan-400 mb-3 tracking-widest">PLAYER IDENTITY</div>
+    <div class="flex gap-3">
+      <input id="usernameInput" class="input-neon" placeholder="Enter callsign..." maxlength="16" />
+      <button class="btn-neon" id="setUsernameBtn"><span>SET</span></button>
+    </div>
+    <div id="usernameStatus" class="text-xs mt-2 text-cyan-400 font-mono-game hidden"></div>
+  </div>
+
+  <!-- mode selector -->
+  <div class="glass-card p-6 w-full max-w-md">
+    <div class="text-xs font-orbitron text-cyan-400 mb-4 tracking-widest">SELECT MODE</div>
+    <div class="flex flex-col gap-3">
+      <button class="btn-neon green w-full text-left" id="soloBtn">
+        <span class="flex items-center gap-3">
+          <span class="text-xl">🎮</span>
+          <span>
+            <div class="font-orbitron text-xs">SOLO PRACTICE</div>
+            <div class="text-xs text-green-300 font-normal normal-case tracking-normal mt-0.5" style="font-family:'Rajdhani'">Classic Tetris · Endless Mode</div>
+          </span>
+        </span>
+      </button>
+      <button class="btn-neon w-full text-left" id="quickMatchBtn">
+        <span class="flex items-center gap-3">
+          <span class="text-xl">⚡</span>
+          <span>
+            <div class="font-orbitron text-xs">QUICK MATCH</div>
+            <div class="text-xs text-cyan-300 font-normal normal-case tracking-normal mt-0.5" style="font-family:'Rajdhani'">1v1 Auto Matchmaking</div>
+          </span>
+        </span>
+      </button>
+      <button class="btn-neon pink w-full text-left" id="createRoomBtn">
+        <span class="flex items-center gap-3">
+          <span class="text-xl">🏠</span>
+          <span>
+            <div class="font-orbitron text-xs">CREATE ROOM</div>
+            <div class="text-xs text-pink-300 font-normal normal-case tracking-normal mt-0.5" style="font-family:'Rajdhani'">Invite a friend with room code</div>
+          </span>
+        </span>
+      </button>
+      <button class="btn-neon pink w-full text-left" id="joinRoomBtn">
+        <span class="flex items-center gap-3">
+          <span class="text-xl">🚪</span>
+          <span>
+            <div class="font-orbitron text-xs">JOIN ROOM</div>
+            <div class="text-xs text-pink-300 font-normal normal-case tracking-normal mt-0.5" style="font-family:'Rajdhani'">Enter room code to join</div>
+          </span>
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <!-- bottom row -->
+  <div class="flex gap-3 w-full max-w-md">
+    <button class="btn-neon flex-1" id="leaderboardBtn"><span>🏆 LEADERBOARD</span></button>
+    <button class="btn-neon flex-1" id="settingsBtn"><span>⚙ SETTINGS</span></button>
+  </div>
+
+  <!-- quick stats -->
+  <div id="myStatsBar" class="glass-card p-4 w-full max-w-md hidden">
+    <div class="text-xs font-orbitron text-cyan-400 mb-3 tracking-widest">YOUR STATS</div>
+    <div class="grid grid-cols-4 gap-2">
+      <div class="stat-item">
+        <div class="stat-value text-green-400" id="statWins">0</div>
+        <div class="stat-label">Wins</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value text-pink-400" id="statLosses">0</div>
+        <div class="stat-label">Losses</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value text-cyan-400" id="statGames">0</div>
+        <div class="stat-label">Games</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value text-yellow-400" id="statWinRate">0%</div>
+        <div class="stat-label">Win Rate</div>
+      </div>
+    </div>
+    <div class="mt-3">
+      <div class="flex justify-between text-xs mb-1">
+        <span id="rankLabel" class="font-orbitron text-yellow-400">BRONZE</span>
+        <span class="text-gray-500" id="rankNext">→ SILVER</span>
+      </div>
+      <div class="tier-bar"><div class="tier-fill" id="tierFill" style="width:0%"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     SCREEN 2 — MATCHMAKING LOBBY
+══════════════════════════════════════════════ -->
+<div id="lobbyScreen" class="screen min-h-screen w-full flex-col items-center justify-center p-6 gap-6">
+  <div class="glass-card p-8 w-full max-w-md text-center box-glow-cyan">
+    <div class="text-xs font-orbitron text-cyan-400 mb-4 tracking-widest">MATCHMAKING</div>
+    <div class="w-24 h-24 mx-auto mb-6 relative">
+      <div class="absolute inset-0 rounded-full border-2 border-cyan-500 opacity-30 animate-ping"></div>
+      <div class="absolute inset-2 rounded-full border-2 border-cyan-400 opacity-50 animate-ping" style="animation-delay:0.3s"></div>
+      <div class="absolute inset-4 rounded-full border-2 border-cyan-300 opacity-70 animate-pulse"></div>
+      <div class="absolute inset-0 flex items-center justify-center text-4xl pulse-anim">⚡</div>
+    </div>
+    <div id="lobbyTitle" class="font-orbitron text-xl text-cyan-300 glow-cyan mb-2">SEARCHING...</div>
+    <div id="lobbyStatus" class="text-sm text-gray-400 font-mono-game mb-6">Finding an opponent</div>
+    <div id="roomCodeDisplay" class="hidden mb-6">
+      <div class="text-xs text-gray-500 mb-1">ROOM CODE</div>
+      <div id="roomCodeValue" class="font-orbitron text-3xl text-yellow-400 glow-yellow tracking-widest"></div>
+      <div class="text-xs text-gray-500 mt-1">Share this with your friend</div>
+    </div>
+    <div id="joinRoomInput" class="hidden mb-6 flex gap-3">
+      <input id="roomCodeInput" class="input-neon text-center font-orbitron text-xl tracking-widest" placeholder="XXXXXX" maxlength="6" style="letter-spacing:0.4em" />
+    </div>
+    <div id="lobbyPlayerList" class="mb-6 text-left">
+      <div class="flex items-center gap-3 p-3 rounded-lg bg-black/30 mb-2">
+        <div class="conn-dot"></div>
+        <span class="font-mono-game text-sm" id="lobbyP1Name">---</span>
+        <span class="ml-auto text-xs text-cyan-400 font-orbitron">READY</span>
+      </div>
+      <div class="flex items-center gap-3 p-3 rounded-lg bg-black/30">
+        <div class="conn-dot red pulse-anim"></div>
+        <span class="font-mono-game text-sm text-gray-500" id="lobbyP2Name">Waiting...</span>
+        <span class="ml-auto text-xs text-gray-600 font-orbitron" id="lobbyP2Status">---</span>
+      </div>
+    </div>
+    <div class="flex gap-3">
+      <button id="joinRoomConfirmBtn" class="btn-neon green flex-1 hidden"><span>JOIN ROOM</span></button>
+      <button id="cancelLobbyBtn" class="btn-neon pink flex-1"><span>CANCEL</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     SCREEN 3 — GAME ARENA
+══════════════════════════════════════════════ -->
+<div id="gameScreen" class="screen min-h-screen w-full flex-col p-3 md:p-4 gap-3">
+
+  <!-- top bar -->
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="font-orbitron font-black text-lg glow-cyan">TETRIS</div>
+      <div class="conn-dot" id="connDot"></div>
+      <div class="text-xs font-mono-game text-gray-500" id="gameMode">SOLO</div>
+    </div>
+    <div class="flex items-center gap-2">
+      <div class="font-orbitron text-xs text-gray-500">ROUND</div>
+      <div class="font-orbitron text-lg text-yellow-400 glow-yellow" id="roundDisplay">1</div>
+      <div class="w-px h-5 bg-gray-700 mx-1"></div>
+      <div id="gameTimer" class="font-mono-game text-cyan-300 text-sm">00:00</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn-neon" id="pauseBtn"><span>⏸</span></button>
+      <button class="btn-neon pink" id="surrenderBtn"><span>GG</span></button>
+    </div>
+  </div>
+
+  <!-- main game layout -->
+  <div class="flex gap-3 flex-1 game-layout" style="min-height:0">
+
+    <!-- LEFT PANEL — Player stats -->
+    <div class="flex flex-col gap-3 w-36 flex-shrink-0">
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-cyan-400 mb-2 tracking-widest">YOU</div>
+        <div class="font-mono-game text-sm truncate" id="playerNameDisplay">---</div>
+        <div class="tier-bar mt-2"><div class="tier-fill" id="p1TierFill" style="width:60%"></div></div>
+      </div>
+
+      <!-- Score -->
+      <div class="glass-card p-3 box-glow-cyan">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest">SCORE</div>
+        <div class="font-orbitron text-xl font-bold text-cyan-300 glow-cyan mt-1" id="scoreDisplay">0</div>
+      </div>
+
+      <!-- Level -->
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest">LEVEL</div>
+        <div class="font-orbitron text-xl font-bold text-yellow-400 glow-yellow mt-1" id="levelDisplay">1</div>
+        <div class="tier-bar mt-2">
+          <div class="h-full rounded-sm bg-yellow-500 transition-all" id="levelBar" style="width:0%"></div>
+        </div>
+      </div>
+
+      <!-- Lines -->
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest">LINES</div>
+        <div class="font-orbitron text-xl font-bold text-green-400 glow-green mt-1" id="linesDisplay">0</div>
+      </div>
+
+      <!-- Combo -->
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest">COMBO</div>
+        <div class="font-orbitron text-xl font-bold text-pink-400 mt-1" id="comboDisplay">x0</div>
+      </div>
+
+      <!-- Next piece -->
+      <div class="glass-card p-3 flex-1">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest mb-2">NEXT</div>
+        <canvas id="nextCanvas" width="80" height="80" class="mx-auto"></canvas>
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest mt-2 mb-1">HOLD</div>
+        <canvas id="holdCanvas" width="80" height="80" class="mx-auto"></canvas>
+      </div>
+
+      <!-- Power-ups -->
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest mb-2">POWERS</div>
+        <div class="flex gap-1 flex-wrap">
+          <div class="powerup-slot" data-power="freeze" title="Freeze Opponent (F)">❄️</div>
+          <div class="powerup-slot" data-power="speed" title="Speed Boost (V)">⚡</div>
+          <div class="powerup-slot" data-power="clear" title="Clear Row (C)">💥</div>
+        </div>
+        <div class="text-xs text-gray-600 mt-1 font-mono-game" id="powerCooldown"></div>
+      </div>
+    </div>
+
+    <!-- CENTER — Main board -->
+    <div class="flex-1 flex flex-col items-center gap-3 min-w-0 relative">
+      <div class="relative glass-card box-glow-cyan" id="mainBoardWrapper" style="padding:4px">
+        <canvas id="mainCanvas"></canvas>
+        <div id="gameOverlay" class="rounded-2xl">
+          <div id="overlayTitle" class="font-orbitron text-4xl font-black glow-cyan mb-2">PAUSED</div>
+          <div id="overlaySubtitle" class="font-mono-game text-gray-400 mb-6"></div>
+          <div class="flex flex-col gap-3 w-40">
+            <button class="btn-neon green" id="resumeBtn"><span>▶ RESUME</span></button>
+            <button class="btn-neon pink" id="menuFromGameBtn"><span>⬛ MENU</span></button>
+          </div>
+        </div>
+        <!-- countdown overlay -->
+        <div id="countdownOverlay" class="absolute inset-0 flex items-center justify-center pointer-events-none z-30 hidden">
+          <div id="countdownNum" class="font-orbitron text-8xl font-black text-yellow-400" style="text-shadow:0 0 30px #ffe600"></div>
+        </div>
+        <!-- score popups container -->
+        <div id="scorePopups" class="absolute inset-0 pointer-events-none z-20"></div>
+      </div>
+
+      <!-- garbage indicator -->
+      <div id="garbageBar" class="w-full glass-card p-2 hidden">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-orbitron text-pink-400 tracking-widest">INCOMING</span>
+          <div class="flex gap-1" id="garbageIndicators"></div>
+        </div>
+      </div>
+
+      <!-- mobile controls -->
+      <div class="mobile-controls grid-cols-3 gap-2 w-full max-w-xs">
+        <button class="btn-neon" ontouchstart="window.mobileControl('left')" style="padding:16px">◀</button>
+        <button class="btn-neon" ontouchstart="window.mobileControl('down')" style="padding:16px">▼</button>
+        <button class="btn-neon" ontouchstart="window.mobileControl('right')" style="padding:16px">▶</button>
+        <button class="btn-neon" ontouchstart="window.mobileControl('rotate')" style="padding:16px">↻</button>
+        <button class="btn-neon" ontouchstart="window.mobileControl('drop')" style="padding:16px">⬇</button>
+        <button class="btn-neon" ontouchstart="window.mobileControl('hold')" style="padding:16px">H</button>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL — Opponent -->
+    <div id="opponentSection" class="flex flex-col gap-3 w-44 flex-shrink-0">
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-pink-400 mb-1 tracking-widest">OPPONENT</div>
+        <div class="font-mono-game text-sm truncate" id="opponentNameDisplay">---</div>
+        <div class="tier-bar mt-2"><div class="h-full rounded-sm bg-pink-500 transition-all" id="p2TierFill" style="width:40%"></div></div>
+      </div>
+
+      <!-- Opponent score -->
+      <div class="glass-card p-3 box-glow-pink">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest">SCORE</div>
+        <div class="font-orbitron text-xl font-bold text-pink-400 mt-1" id="oppScoreDisplay">0</div>
+      </div>
+
+      <!-- Opponent board -->
+      <div class="glass-card box-glow-pink" style="padding:4px" id="opponentBoardWrapper">
+        <canvas id="opponentCanvas"></canvas>
+      </div>
+
+      <!-- Opponent stats -->
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest">OPP LINES</div>
+        <div class="font-orbitron text-lg font-bold text-pink-400 mt-1" id="oppLinesDisplay">0</div>
+      </div>
+
+      <!-- Send garbage display -->
+      <div class="glass-card p-3">
+        <div class="text-xs font-orbitron text-gray-500 tracking-widest mb-2">ATTACKS</div>
+        <div class="flex gap-2">
+          <div class="stat-item flex-1">
+            <div class="stat-value text-pink-400" id="attacksSent">0</div>
+            <div class="stat-label">Sent</div>
+          </div>
+          <div class="stat-item flex-1">
+            <div class="stat-value text-yellow-400" id="attacksRecv">0</div>
+            <div class="stat-label">Recv</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Key reference -->
+      <div class="glass-card p-3 text-xs font-mono-game text-gray-600">
+        <div class="font-orbitron text-gray-500 text-xs mb-2 tracking-wider">CONTROLS</div>
+        <div>← → Move</div>
+        <div>↑ Rotate</div>
+        <div>↓ Soft drop</div>
+        <div>Space Hard drop</div>
+        <div>C Hold</div>
+        <div>F Freeze opp</div>
+        <div>V Speed boost</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     LEADERBOARD MODAL
+══════════════════════════════════════════════ -->
+<div id="leaderboardModal" class="modal-backdrop">
+  <div class="glass-card p-6 w-full max-w-2xl box-glow-cyan mx-4" style="max-height:85vh;overflow-y:auto">
+    <div class="flex items-center justify-between mb-6">
+      <div>
+        <div class="font-orbitron text-xl glow-cyan">🏆 LEADERBOARD</div>
+        <div class="text-xs text-gray-500 font-mono-game mt-1">Global Rankings — Live</div>
+      </div>
+      <button class="btn-neon pink" id="closeLbBtn"><span>✕ CLOSE</span></button>
+    </div>
+
+    <div class="flex gap-2 mb-4">
+      <button class="btn-neon text-xs flex-1" id="sortWinsBtn" onclick="window.lbSort('wins')"><span>BY WINS</span></button>
+      <button class="btn-neon text-xs flex-1" id="sortWrBtn" onclick="window.lbSort('winRate')"><span>BY WIN RATE</span></button>
+    </div>
+
+    <!-- header -->
+    <div class="lb-row text-xs font-orbitron text-gray-500 mb-1" style="grid-template-columns:32px 1fr 60px 60px 70px 80px">
+      <div>#</div>
+      <div>PLAYER</div>
+      <div>WINS</div>
+      <div>LOSS</div>
+      <div>GAMES</div>
+      <div>WIN RATE</div>
+    </div>
+    <div id="leaderboardList" class="flex flex-col gap-1">
+      <div class="text-center text-gray-500 py-8 font-mono-game">Loading...</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     SETTINGS MODAL
+══════════════════════════════════════════════ -->
+<div id="settingsModal" class="modal-backdrop">
+  <div class="glass-card p-6 w-full max-w-md box-glow-cyan mx-4">
+    <div class="flex items-center justify-between mb-6">
+      <div class="font-orbitron text-xl glow-cyan">⚙ SETTINGS</div>
+      <button class="btn-neon pink" id="closeSettingsBtn"><span>✕</span></button>
+    </div>
+    <div class="flex flex-col gap-4">
+      <div>
+        <div class="text-xs font-orbitron text-gray-400 mb-2 tracking-widest">SOUND</div>
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input type="checkbox" id="sfxToggle" checked class="w-4 h-4 accent-cyan-400" />
+          <span class="text-sm">Sound Effects</span>
+        </label>
+        <label class="flex items-center gap-3 cursor-pointer mt-2">
+          <input type="checkbox" id="musicToggle" checked class="w-4 h-4 accent-cyan-400" />
+          <span class="text-sm">Background Music</span>
+        </label>
+      </div>
+      <div>
+        <div class="text-xs font-orbitron text-gray-400 mb-2 tracking-widest">VOLUME</div>
+        <input type="range" id="volumeSlider" min="0" max="100" value="70" class="w-full accent-cyan-400" />
+      </div>
+      <div>
+        <div class="text-xs font-orbitron text-gray-400 mb-2 tracking-widest">GHOST PIECE</div>
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input type="checkbox" id="ghostToggle" checked class="w-4 h-4 accent-cyan-400" />
+          <span class="text-sm">Show Ghost Piece</span>
+        </label>
+      </div>
+      <div>
+        <div class="text-xs font-orbitron text-gray-400 mb-2 tracking-widest">DAS / ARR (ms)</div>
+        <div class="flex gap-3">
+          <div class="flex-1">
+            <div class="text-xs text-gray-500 mb-1">DAS: <span id="dasVal">150</span>ms</div>
+            <input type="range" id="dasSlider" min="50" max="400" value="150" class="w-full accent-cyan-400" />
+          </div>
+          <div class="flex-1">
+            <div class="text-xs text-gray-500 mb-1">ARR: <span id="arrVal">30</span>ms</div>
+            <input type="range" id="arrSlider" min="0" max="100" value="30" class="w-full accent-cyan-400" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     GAME OVER MODAL
+══════════════════════════════════════════════ -->
+<div id="gameOverModal" class="modal-backdrop">
+  <div class="glass-card p-8 w-full max-w-md text-center mx-4">
+    <div id="gameOverTitle" class="font-orbitron text-4xl font-black mb-2">GAME OVER</div>
+    <div id="gameOverSub" class="text-gray-400 font-mono-game mb-6">Better luck next time</div>
+
+    <div class="grid grid-cols-3 gap-3 mb-6">
+      <div class="stat-item">
+        <div class="stat-value text-cyan-400" id="goScore">0</div>
+        <div class="stat-label">Score</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value text-green-400" id="goLines">0</div>
+        <div class="stat-label">Lines</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value text-yellow-400" id="goLevel">1</div>
+        <div class="stat-label">Level</div>
+      </div>
+    </div>
+
+    <div id="winBadge" class="mb-6 hidden">
+      <div class="text-5xl mb-2">🏆</div>
+      <div class="font-orbitron text-yellow-400 glow-yellow text-lg">VICTORY!</div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+      <button class="btn-neon green" id="playAgainBtn"><span>▶ PLAY AGAIN</span></button>
+      <button class="btn-neon" id="menuFromGoBtn"><span>⬛ MAIN MENU</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Notification toast -->
+<div id="toast" class="fixed top-4 right-4 z-50 glass-card px-4 py-3 text-sm font-mono-game transition-all duration-300 hidden max-w-xs">
+  <span id="toastMsg"></span>
+</div>
+
+<!-- Audio context (generated programmatically) -->
+<div id="audioCtx" style="display:none"></div>
+
+<!-- Scripts -->
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
